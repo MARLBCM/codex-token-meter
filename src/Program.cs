@@ -16,8 +16,8 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("Codex Token Meter")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 MARLBCM")]
 [assembly: AssemblyMetadata("SPDX-License-Identifier","LicenseRef-MITNC-1.0")]
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 namespace CodexTokenMeter {
     internal static class Program {
 #if METER_LIFETIME_TEST
@@ -28,6 +28,7 @@ namespace CodexTokenMeter {
         internal const bool ShowTray=true;
 #endif
         [STAThread] static int Main(string[] args) {
+            if(args.Length==1&&args[0]=="--pair-stdin")return SyncPair.FromPipe();
             bool pair=Array.IndexOf(args,"--launch-codex")>=0;
             bool follow=Array.IndexOf(args,"--follow-codex")>=0;
             bool hook=Array.IndexOf(args,"--codex-session")>=0;
@@ -96,6 +97,7 @@ namespace CodexTokenMeter {
         readonly BillingSettings billing;
         readonly PriceSync prices;
         readonly BillingMenu billingMenu;
+        readonly SyncMenu syncMenu;
         FxRate CurrencyRate {get{return billing.Show?prices.Exchange.Get(billing.Unit(language.Text)):null;}}
         readonly ToolStripItem showDetails,showLicense,quit;
         readonly ToolStripMenuItem languages=new ToolStripMenuItem();
@@ -134,7 +136,8 @@ namespace CodexTokenMeter {
             AddLanguage(LanguageMode.Chinese,"简体中文");
             AddLanguage(LanguageMode.English,"English");
             billingMenu=new BillingMenu(menu,billing,prices,BillingChanged,delegate{UpdatePrices(true);});
-            menu.Opening+=delegate{billingMenu.Fill(language.Text,data);};
+            if(charges==null)syncMenu=new SyncMenu(menu,prices,billing);
+            menu.Opening+=delegate{billingMenu.Fill(language.Text,data);if(syncMenu!=null)syncMenu.Fill(language.Text);};
             menu.Items.Add(new ToolStripSeparator());
             showLicense=menu.Items.Add("",null,delegate{ShowLicense();});
             quit=menu.Items.Add("",null,delegate{ExitThread();});
@@ -263,6 +266,7 @@ namespace CodexTokenMeter {
                 next.LastAt!=data.LastAt||data.HasSample!=next.HasSample||next.Turn!=data.Turn||
                 next.MaxContext!=data.MaxContext||next.LastContext!=data.LastContext||next.Bill.TotalUsd!=data.Bill.TotalUsd||
                 next.Bill.Tier!=data.Bill.Tier||next.Bill.Priced!=data.Bill.Priced;
+            if(syncMenu!=null&&data.Running&&!next.Running)syncMenu.TurnFinished();
             data=next;
             if(repaint){nextInfo=0;tipKey="";Tick(null,EventArgs.Empty);}
         }
@@ -313,6 +317,7 @@ namespace CodexTokenMeter {
                 if(details.WaitOne(0))OpenDetails();
                 long now=clock.ElapsedMilliseconds;
                 CheckRates(now);
+                if(syncMenu!=null)syncMenu.Check();
                 IntPtr hwnd;Rectangle bounds;float dpi;
                 bool foreground=HostWindow.TryRead(out hwnd,out bounds,out dpi);
                 routes.Foreground(foreground);
@@ -410,7 +415,7 @@ namespace CodexTokenMeter {
                 // WinForms can dispose the ApplicationContext as Run unwinds.
                 // A later using-block disposal must not touch the released wait handles.
                 if(Interlocked.Exchange(ref disposeStarted,1)!=0)return;
-                closing=true;pulse.Stop();routes.Dispose();ui.Dispose();pulse.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();menu.Dispose();tooltip.Dispose();display.Dispose();
+                closing=true;pulse.Stop();if(syncMenu!=null)syncMenu.Dispose();routes.Dispose();ui.Dispose();pulse.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();menu.Dispose();tooltip.Dispose();display.Dispose();
                 if(card!=null&&!card.IsDisposed)card.Close();
                 if(license!=null&&!license.IsDisposed)license.Close();
                 exit.Dispose();details.Dispose();recheck.Dispose();if(stats!=null)stats.Dispose();if(diagnostic!=null)diagnostic.Dispose();

@@ -1,5 +1,17 @@
 # 更新记录 · Changelog
 
+## 1.3.0
+
+- 新增可选的拾录同步，按会话更新普通、归档问答和用量。通用版本默认关闭同步。
+- 支持按天、模型和档位汇总，保留计时信息、估算费用与未计价标记。新增本机暂停、仅用量和断开选项。
+- 每台设备独立授权，使用 Windows 凭据管理器。连接助手和校验文件随版本提供。
+
+**English**
+
+- Optional private sync supports regular and archived chats with per-thread usage summaries. It is off by default.
+- Group usage by day, model and tier, including measured time, estimated cost and unpriced usage. Pause, send usage only or disconnect from the tray.
+- Each PC pairs independently with Windows Credential Manager. The release includes a setup helper and checksums.
+
 ## 1.2.0
 
 - 同一程序支持简体中文和英文。读数可跟随 Codex 界面或手动切换，支持「完全访问」和「Full access」。

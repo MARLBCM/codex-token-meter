@@ -28,6 +28,10 @@ namespace CodexTokenMeter {
         }
         public void Dispose(){if(handle!=IntPtr.Zero){sqlite3_close_v2(handle);handle=IntPtr.Zero;}}
         internal string[] Get(string sql,string parameter) {
+            foreach(string[] row in Rows(sql,parameter))return row;
+            return null;
+        }
+        internal IEnumerable<string[]> Rows(string sql,string parameter) {
             IntPtr stmt=IntPtr.Zero;
             try {
                 int rc=sqlite3_prepare_v2(handle,Encoding.UTF8.GetBytes(sql+"\0"),-1,out stmt,IntPtr.Zero);
@@ -36,12 +40,12 @@ namespace CodexTokenMeter {
                     byte[] data=Encoding.UTF8.GetBytes(parameter);
                     if(sqlite3_bind_text(stmt,1,data,data.Length,new IntPtr(-1))!=0)throw new IOException("bind");
                 }
-                rc=sqlite3_step(stmt);
-                if(rc==101)return null;
-                if(rc!=100)throw new IOException("step:"+rc);
-                string[] row=new string[sqlite3_column_count(stmt)];
-                for(int i=0;i<row.Length;i++){IntPtr p=sqlite3_column_text16(stmt,i); row[i]=p==IntPtr.Zero?"":Marshal.PtrToStringUni(p);}
-                return row;
+                while((rc=sqlite3_step(stmt))==100){
+                    string[] row=new string[sqlite3_column_count(stmt)];
+                    for(int i=0;i<row.Length;i++){IntPtr p=sqlite3_column_text16(stmt,i); row[i]=p==IntPtr.Zero?"":Marshal.PtrToStringUni(p);}
+                    yield return row;
+                }
+                if(rc!=101)throw new IOException("step:"+rc);
             } finally {if(stmt!=IntPtr.Zero)sqlite3_finalize(stmt);}
         }
     }
@@ -108,6 +112,7 @@ namespace CodexTokenMeter {
 
     internal sealed class Meter {
         internal readonly ChargeLedger Ledger=new ChargeLedger();
+        internal Action<UsagePoint> OnUsage {get;set;}
         string currentModel="",currentTier="";
         struct Sample { internal long Output; internal double Seconds; internal DateTime End; }
         readonly Queue<Sample> recent=new Queue<Sample>();
@@ -155,8 +160,11 @@ namespace CodexTokenMeter {
                 if(!ended && !detailed && at>boundary)boundary=at;
                 return;
             }
-            if(total>Data.Total)
-                Ledger.Add(Charge.From(model==""?currentModel:model,tier==""?currentTier:tier,last,total-Data.Total));
+            if(total>Data.Total){
+                var charge=Charge.From(model==""?currentModel:model,tier==""?currentTier:tier,last,total-Data.Total);
+                Ledger.Add(charge);
+                if(OnUsage!=null)OnUsage(UsagePoint.From(at,boundary,ended,delta,Data,totals,charge,total,input,output));
+            }
             if(boundary!=DateTime.MinValue && at>boundary && !ended) AddSample(at,delta,(at-boundary).TotalSeconds);
             if(!ended)Data.Running=true;
             Data.Total=total; Data.Input=input; Data.Output=output;

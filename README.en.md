@@ -23,6 +23,33 @@ The executable is unsigned. To check the download, run `Get-FileHash .\CodexToke
 
 To upgrade, exit the meter from the tray, replace the executable and reopen it. Shortcuts using the same path keep working.
 
+<a id="recall"></a>
+
+## Optional private sync
+
+**Chat and usage sync is off by default.** The standalone EXE works without pairing. This release includes no personal destination, credentials, chats or hosted backend. Sync requires a compatible owner-private Recall site. Authorize each Windows PC separately.
+
+1. Open **Device sync** on your private site and copy its setup instructions into a local Codex chat on the new PC. Use the same account that owns the site.
+2. Obtain [the executable](https://github.com/MARLBCM/codex-token-meter/releases/latest/download/CodexTokenMeter.exe), [Connect-Recall.ps1](https://github.com/MARLBCM/codex-token-meter/releases/latest/download/Connect-Recall.ps1) and [SHA256SUMS.txt](https://github.com/MARLBCM/codex-token-meter/releases/latest/download/SHA256SUMS.txt) from the same release. Verify both hashes before running the helper. You only need it for pairing.
+3. Compare the 10-character device code under **Private sync** in the tray with the code shown on the site. Approve only the device you recognize. Never paste access tokens into chat.
+4. Open Codex using the `--launch-codex` shortcut or a trusted SessionStart hook. The running meter checks for changes about every 15 seconds, retries after connection failures and catches up at next launch.
+
+**Private sync** in the tray lets you sync now, pause, switch to usage only or disconnect the PC. Pausing the overlay does not pause synchronization. Revoke a device on the site to reject future writes. Disconnecting locally removes the dedicated credentials from Windows Credential Manager. Existing site copies remain until you remove them.
+
+### What gets synced
+
+- Only approved top-level local desktop chats, including archived chats, are eligible. The account and workspace scope limits new chats. Older unscoped records must be on the approved list. Newly unscoped records require a fresh list or manual import.
+- With Q&A enabled, the meter sends visible questions, final answers and timestamps. It omits tool results, attachments, hidden instructions, reasoning traces and progress messages. Common secret patterns are masked. The filter cannot detect all sensitive information. Pause or switch to usage only before handling confidential chats.
+- Usage is grouped by UTC+8 calendar day, model and service tier. It includes token counts, request counts, measured generation time, USD estimates and a CNY reference rate. Unpriced usage is counted and marked separately. These figures are independent of profile analytics and subscription charges.
+- A stable conversation fingerprint prevents counting a copied thread twice. The site rejects duplicate, older or conflicting text updates. Removing a site copy blocks automatic recreation until you manually import it again. The 1.4 MB limit applies to extracted Q&A per chat. Larger chats can still report usage.
+- This is one-way archival and reporting. The meter does not modify another PC's Codex database or resume running tasks.
+
+### Pairing integration
+
+Proceed only with explicit user authorization. Use Sites `get_site` to verify the exact production origin, sole owner and owner-only access. Page through `list_threads` in `history` mode for both regular and archived local Codex chats. Exclude remote hosts and child tasks. Start `Connect-Recall.ps1 -MeterPath <absolute EXE path>` in a terminal that supports hidden input. Wait for its ready prompt, then write a single UTF-8 JSON line over hidden standard input.
+
+The fields are `url` (verified HTTPS origin), `authorization` (that site's private service credential), `name` (device name), `mode` (`visible-and-usage` or `usage-only`), `anchor` (current local thread ID) and `threadIds` (approved ID array). Keep this JSON and all credentials out of arguments, environment variables, logs, source, the clipboard, files and chat. Stop pairing if secure input or private service access is unavailable. Do not read Codex sign-in files.
+
 ## Language, currency and pricing
 
 Right-click the tray icon to change these preferences. The meter remembers them across restarts.
@@ -98,9 +125,9 @@ Codex reports usage in batches. Numbers can pause during long responses until a 
 - The meter opens local Codex data read-only under `CODEX_HOME` or the user's `.codex` directory. It reads the active chat from `.codex-global-state.sqlite`, indexes and turn status from `state_*.sqlite` and `thread_history_*.sqlite`, and token, model, tier and timing fields from local chat logs.
 - On a chat switch, the meter shows the indexed total first and fills in details in the background. It keeps reading positions for the six most recent chats in memory.
 - While Codex is in front, the meter matches the orange label and plus sign in a narrow strip at the bottom of the window. Its independent overlay lets mouse clicks pass through. If the row gets too narrow, fields shorten or move to the details view.
-- No API key is required. The meter never uploads chats, model identifiers, settings or usage. It does not save captures, record keystrokes or read your clipboard. The optional `--diagnostics` switch exposes temporary local status data, including a short chat ID prefix, through a memory map. It is off by default.
+- Unpaired installations do not upload chats or usage. Paired installations send authorized data only to the chosen private site. Windows Credential Manager stores the connection for the current user on this machine. The local approval list contains fingerprints of authorized legacy chats. The meter does not store captures or raw chat copies, record keystrokes or read your clipboard. Optional `--diagnostics` is off by default and exposes temporary local status data through a memory map.
 - By default, the meter fetches the [OpenAI price table](https://developers.openai.com/api/docs/pricing.md) and [Frankfurter exchange rates](https://frankfurter.dev/) on first use and every 24 hours while running. Every installation makes the same two HTTPS requests. Failed updates retain the latest validated data or the bundled snapshot and retry after an hour. No update service remains after exit.
-- Preferences and rates live in `%LOCALAPPDATA%\CodexTokenMeter`. To start offline from the very first launch, add a line containing `sync=off` to `billing.txt` in that directory before starting the meter. Manual refresh remains available.
+- Preferences and rates live in `%LOCALAPPDATA%\CodexTokenMeter`. For offline operation, keep private sync unpaired or paused and add a line containing `sync=off` to `billing.txt` there. This line only disables automatic price and FX updates. Manual refresh remains available.
 
 Local data access was verified with OpenAI.Codex 26.1218.6710.0 in Simplified Chinese. English label tests cover multiple fonts, themes and scaling factors using synthetic samples. Cloud chats, remote tasks, other languages and different permission labels may lack a usable overlay. Client updates may change the local format or layout.
 
