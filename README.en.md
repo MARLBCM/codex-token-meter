@@ -19,9 +19,17 @@ You need Windows x64 with .NET Framework 4.8, the built-in Windows SQLite librar
 3. Hover over the numbers for about 150 ms or click the green waveform icon in the notification area. The card shows token counts, cache hits, reasoning output, the effective context limit, and estimated costs for the chat, current turn and last call.
 4. Right-click that icon to switch languages, choose a currency, use compact view, show only the current turn, pause the overlay or exit. Minimizing Codex keeps the meter alive. Closing its last main window closes the meter after about two seconds.
 
-The executable is unsigned. To check the download, run `Get-FileHash .\CodexTokenMeter.exe -Algorithm SHA256` in the download folder and compare the result with `SHA256SUMS.txt` from the same release.
+For the first install, run `Get-FileHash .\CodexTokenMeter.exe -Algorithm SHA256` in the download folder and compare the result with `SHA256SUMS.txt` from the same release. The update manifest carries a separate publisher signature. The EXE and optional pairing helper do not have Windows Authenticode signatures.
 
-To upgrade, exit the meter from the tray, replace the executable and reopen it. Shortcuts using the same path keep working.
+## Automatic updates
+
+**Enabled by default starting with v1.4.0.** Older installations need one manual upgrade. Exit the old meter from the tray, replace `CodexTokenMeter.exe` in place and reopen it. Existing shortcuts, preferences and private sync pairings remain in place.
+
+- While the meter runs, it checks the [latest stable release](https://github.com/MARLBCM/codex-token-meter/releases/latest) for a signed [update.json](https://github.com/MARLBCM/codex-token-meter/releases/latest/download/update.json) at startup when due and approximately once an hour thereafter. No GitHub login is needed. Drafts, pre-releases, same-version builds and downgrades are skipped.
+- The public key is built into the meter. It verifies an RSA-PSS / SHA-256 signature, downloads the EXE from the matching release tag, and checks its size, SHA-256, product name and version. It never executes downloaded scripts. Missing or invalid signatures leave the installed version in place.
+- Only the meter restarts. It saves a backup and attempts to restore the previous version if the new one cannot start. No Windows sign-in item or permanent update service is added.
+- Right-click the tray icon and open **Updates** to check the current version, run a manual check and install, or turn automatic updates off. The meter retries network failures after about 15 minutes. A rollback delays automatic retries for 24 hours. Manual checks remain available.
+- Keep the original filename in a writable folder on a local fixed drive. Run as a regular Windows user. Renamed, elevated or read-only installations require a manual update.
 
 <a id="recall"></a>
 
@@ -129,7 +137,7 @@ Codex reports usage in batches. Numbers can pause during long responses until a 
 - While Codex is in front, the meter matches the orange label and plus sign in a narrow strip at the bottom of the window. Its independent overlay lets mouse clicks pass through. If the row gets too narrow, fields shorten or move to the details view.
 - Unpaired installations do not upload chats or usage. Paired installations send authorized data only to the chosen private site. Windows Credential Manager stores the connection for the current user on this machine. The local approval list contains fingerprints of authorized legacy chats. The meter does not store captures or raw chat copies, record keystrokes or read your clipboard. Optional `--diagnostics` is off by default and exposes temporary local status data through a memory map.
 - By default, the meter fetches the [OpenAI price table](https://developers.openai.com/api/docs/pricing.md) and [Frankfurter exchange rates](https://frankfurter.dev/) on first use and every 24 hours while running. Every installation makes the same two HTTPS requests. Failed updates retain the latest validated data or the bundled snapshot and retry after an hour. No update service remains after exit.
-- Preferences and rates live in `%LOCALAPPDATA%\CodexTokenMeter`. For offline operation, keep private sync unpaired or paused and add a line containing `sync=off` to `billing.txt` there. This line only disables automatic price and FX updates. Manual refresh remains available.
+- Preferences and rates live in `%LOCALAPPDATA%\CodexTokenMeter`. Software updates, price updates and private sync have separate controls. For offline operation, keep private sync unpaired or paused, set `sync=off` in `billing.txt` and set `auto=off` in `updates.txt`. Software updates contact GitHub and its release asset hosts without chat content, pairing credentials or usage data.
 
 Local data access was verified with OpenAI.Codex 26.1218.6710.0 in Simplified Chinese. English label tests cover multiple fonts, themes and scaling factors using synthetic samples. Cloud chats, remote tasks, other languages and different permission labels may lack a usable overlay. Client updates may change the local format or layout.
 
@@ -145,6 +153,19 @@ The output is `bin\CodexTokenMeter.exe`. Tests also generate `bin\HoverExample.e
 
 The test suite uses synthetic chats, isolated databases, local test windows and the dated rate snapshots in `data`. It runs offline. The optional `-ImeFixture` parameter accepts a local test image for input method candidate overlap checks. Keep personal screenshots, logs and configuration files out of the repository.
 
+### Publisher workflow
+
+Only the publisher needs the signing key. On the original signing PC and Windows account, update the release constant in `src/Program.cs` and the version in `src/app.manifest`. Use the actual release version in the second command.
+
+```powershell
+.\build.ps1 -Test
+.\Sign-Release.ps1 -Version 1.4.0
+```
+
+Upload all five files in `bin\release` together as a stable release with a matching tag such as `v1.4.0` and mark it as Latest. Do not rebuild the executable after signing. The signed `update.json` is required for automatic installation.
+
+The client pins the public key in `data/update-key.txt`. The private signing key stays in the publisher's Windows CNG user key store, with export disabled. The script refuses to replace an existing public key automatically. Losing the key requires a trusted manual update to a build containing a new public key. Offline tests use ephemeral keys and do not require the private key.
+
 ## Command-line options
 
 | Option | Behavior |
@@ -154,6 +175,7 @@ The test suite uses synthetic chats, isolated databases, local test windows and 
 | `--follow-codex` | Wait up to 45 seconds for the host without launching it. |
 | `--codex-session` | Start from a SessionStart hook when a desktop host is available. |
 | `--exit` | Close the meter in the current Windows session and leave Codex running. |
+| `--no-updates` | Disable software updates for this run without changing price or sync preferences. |
 
 ## License
 

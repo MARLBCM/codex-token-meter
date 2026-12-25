@@ -20,7 +20,7 @@ using System.Collections.Generic;
 [assembly: AssemblyFileVersion(CodexTokenMeter.Program.Release+".0")]
 namespace CodexTokenMeter {
     internal static class Program {
-        internal const string Release="1.3.1";
+        internal const string Release="1.4.0";
 #if METER_LIFETIME_TEST
         internal const string Name=@"Local\CodexTokenMeter.IsolatedTest.v1.";
         internal const bool ShowTray=false;
@@ -29,6 +29,11 @@ namespace CodexTokenMeter {
         internal const bool ShowTray=true;
 #endif
         [STAThread] static int Main(string[] args) {
+            if(args.Length==3&&args[0]=="--apply-update")return UpdateInstaller.Apply(args[1],args[2]);
+            string health=args.Length==3&&args[0]=="--updated"?args[1]:null;
+            int viewFlags=0;
+            if(health!=null&&!UpdateInstaller.Layout(args[2],out viewFlags))return 3;
+            if(args.Length==2&&args[0]=="--recovered"&&!UpdateInstaller.Layout(args[1],out viewFlags))return 3;
             if(args.Length==1&&args[0]=="--pair-stdin")return SyncPair.FromPipe();
             bool pair=Array.IndexOf(args,"--launch-codex")>=0;
             bool follow=Array.IndexOf(args,"--follow-codex")>=0;
@@ -50,7 +55,14 @@ namespace CodexTokenMeter {
                     var hosts=new DesktopWindows();
                     if(!Lifetime.AwaitWindow(hosts,pair||follow?Lifetime.StartupLimit:0))return 0;
                     Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-                    using(var context=new Widget(Array.IndexOf(args,"--diagnostics")>=0,hosts))Application.Run(context);
+                    using(var context=new Widget(Array.IndexOf(args,"--diagnostics")>=0,hosts,null,null,Array.IndexOf(args,"--no-updates")>=0,viewFlags))
+                    using(var ready=new System.Windows.Forms.Timer{Interval=750}){
+                        if(health!=null){
+                            ready.Tick+=delegate{ready.Stop();UpdateInstaller.SignalHealthy(health);};
+                            ready.Start();
+                        }
+                        Application.Run(context);
+                    }
                 } finally {mutex.ReleaseMutex();}
             }
             return 0;
@@ -99,6 +111,7 @@ namespace CodexTokenMeter {
         readonly PriceSync prices;
         readonly BillingMenu billingMenu;
         readonly SyncMenu syncMenu;
+        readonly UpdateMenu updates;
         FxRate CurrencyRate {get{return billing.Show?prices.Exchange.Get(billing.Unit(language.Text)):null;}}
         readonly ToolStripItem showDetails,showLicense,quit;
         readonly ToolStripMenuItem languages=new ToolStripMenuItem();
@@ -115,7 +128,7 @@ namespace CodexTokenMeter {
         DateTime configWrite;
         int notFound;
         bool dark=true;
-        internal Widget(bool enableDiagnostics,IWindowSource hostWindows,LanguageSettings settings=null,BillingSettings charges=null) {
+        internal Widget(bool enableDiagnostics,IWindowSource hostWindows,LanguageSettings settings=null,BillingSettings charges=null,bool noUpdates=false,int viewFlags=0) {
             language=settings??LanguageSettings.ForUser();
             billing=charges??BillingSettings.ForUser();
             prices=new PriceSync(charges==null?BillingSettings.Folder:null);
@@ -132,17 +145,25 @@ namespace CodexTokenMeter {
             compact=Option();
             turn=Option();
             pause=Option();
+            compact.Checked=(viewFlags&1)!=0;
+            turn.Checked=(viewFlags&2)!=0;
+            pause.Checked=(viewFlags&4)!=0;
             menu.Items.Add(languages);
             AddLanguage(LanguageMode.Auto,"");
             AddLanguage(LanguageMode.Chinese,"简体中文");
             AddLanguage(LanguageMode.English,"English");
             billingMenu=new BillingMenu(menu,billing,prices,BillingChanged,delegate{UpdatePrices(true);});
             if(charges==null)syncMenu=new SyncMenu(menu,prices,billing);
-            menu.Opening+=delegate{billingMenu.Fill(language.Text,data);if(syncMenu!=null)syncMenu.Fill(language.Text);};
+            tray=new NotifyIcon{Icon=icon,Text="Codex Token Meter",ContextMenuStrip=menu,Visible=Program.ShowTray};
+            if(charges==null)updates=new UpdateMenu(menu,tray,()=>language.Text,noUpdates);
+            menu.Opening+=delegate{
+                billingMenu.Fill(language.Text,data);
+                if(syncMenu!=null)syncMenu.Fill(language.Text);
+                if(updates!=null)updates.Fill();
+            };
             menu.Items.Add(new ToolStripSeparator());
             showLicense=menu.Items.Add("",null,delegate{ShowLicense();});
             quit=menu.Items.Add("",null,delegate{ExitThread();});
-            tray=new NotifyIcon{Icon=icon,Text="Codex Token Meter",ContextMenuStrip=menu,Visible=Program.ShowTray};
             ApplyLanguage();
             tray.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left)OpenDetails();};
             IntPtr ownDispatcher=ui.Handle;
@@ -317,6 +338,10 @@ namespace CodexTokenMeter {
                 if(lifetime.Ended(clock.ElapsedMilliseconds)){ExitThread();return;}
                 if(details.WaitOne(0))OpenDetails();
                 long now=clock.ElapsedMilliseconds;
+                int viewFlags=(compact.Checked?1:0)|(turn.Checked?2:0)|(pause.Checked?4:0);
+                if(updates!=null&&updates.Tick(now,menu.Visible||tooltip.Showing||(card!=null&&card.Visible)||(license!=null&&license.Visible),viewFlags)){
+                    ExitThread();return;
+                }
                 CheckRates(now);
                 if(syncMenu!=null)syncMenu.Check();
                 IntPtr hwnd;Rectangle bounds;float dpi;
@@ -416,7 +441,8 @@ namespace CodexTokenMeter {
                 // WinForms can dispose the ApplicationContext as Run unwinds.
                 // A later using-block disposal must not touch the released wait handles.
                 if(Interlocked.Exchange(ref disposeStarted,1)!=0)return;
-                closing=true;pulse.Stop();if(syncMenu!=null)syncMenu.Dispose();routes.Dispose();ui.Dispose();pulse.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();menu.Dispose();tooltip.Dispose();display.Dispose();
+                closing=true;pulse.Stop();if(updates!=null)updates.Dispose();if(syncMenu!=null)syncMenu.Dispose();
+                routes.Dispose();ui.Dispose();pulse.Dispose();tray.Visible=false;tray.Dispose();icon.Dispose();menu.Dispose();tooltip.Dispose();display.Dispose();
                 if(card!=null&&!card.IsDisposed)card.Close();
                 if(license!=null&&!license.IsDisposed)license.Close();
                 exit.Dispose();details.Dispose();recheck.Dispose();if(stats!=null)stats.Dispose();if(diagnostic!=null)diagnostic.Dispose();

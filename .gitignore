@@ -8,6 +8,11 @@ build/
 *.7z
 *.log
 *.tmp
+*.pem
+*.pfx
+*.p12
+*.key
+.ctm-update-*/
 
 # Local IDE settings
 .vs/

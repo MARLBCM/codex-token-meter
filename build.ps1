@@ -20,7 +20,8 @@ $common=@(
     ("/win32icon:"+(Join-Path $src 'Meter.ico')),
     ("/resource:"+$license+",LICENSE"),
     ("/resource:"+(Join-Path $PSScriptRoot 'data\openai-prices.txt')+",openai-prices.txt"),
-    ("/resource:"+(Join-Path $PSScriptRoot 'data\exchange-rates.json')+",exchange-rates.json")
+    ("/resource:"+(Join-Path $PSScriptRoot 'data\exchange-rates.json')+",exchange-rates.json"),
+    ("/resource:"+(Join-Path $PSScriptRoot 'data\update-key.txt')+",update-key.txt")
 )
 function Build-CodexTokenBinary {
     param([string]$FileName,[string]$EntryPoint,[string]$TestFile='')
@@ -47,6 +48,8 @@ try {
     $resource.Dispose()
 }
 if($Test) {
+    & (Join-Path $tests 'Test-Update.ps1')
+    if($LASTEXITCODE -ne 0){throw 'Update transaction tests failed.'}
     Build-CodexTokenBinary -FileName 'LayoutTest.exe' -EntryPoint 'LayoutTest' -TestFile 'LayoutTest.cs'
     Build-CodexTokenBinary -FileName 'UsageTest.exe' -EntryPoint 'UsageTest' -TestFile 'UsageTest.cs'
     Build-CodexTokenBinary -FileName 'BillingTest.exe' -EntryPoint 'BillingTest' -TestFile 'BillingTest.cs'

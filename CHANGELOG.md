@@ -1,5 +1,17 @@
 # 更新记录 · Changelog
 
+## 1.4.0
+
+- 默认跟随本仓库的最新正式版，检查签名和完整性后自动更新。支持从托盘立即检查或关闭自动更新。
+- 仅重启计量器。新版启动失败时尝试恢复旧版。内置临时密钥的离线测试覆盖升级和回退，发布密钥保留在 Windows CNG 中。
+- 旧版本请先手动升级一次，已有私有同步配对继续有效。
+
+**English**
+
+- Check the latest stable GitHub release, verify its signed manifest and install newer builds. The tray menu offers a manual check and opt-out.
+- Restart only the meter and roll back on startup failure. Offline tests use an ephemeral signing key.
+- Install this first updater-enabled version manually on older PCs. Existing private sync pairings are preserved.
+
 ## 1.3.1
 
 - 主栏的会话和本轮用量自动缩写，悬浮卡片与托盘明细保留完整数字。速率、费用与同步数据保持原有精度。
