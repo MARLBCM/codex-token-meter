@@ -11,15 +11,26 @@ using System.ComponentModel;
 namespace CodexTokenMeter {
     internal static class Texts {
         static readonly CultureInfo C=CultureInfo.InvariantCulture;
+        static readonly string[] Units={"","K","M","B","T","P","E"};
         internal static string Number(long n){return n.ToString("N0",C);}
+        // The inline meter gets at most one decimal. Keep all counters intact
+        // so the floating card always shows the exact number.
+        internal static string InlineTokens(long value,bool condensed=false) {
+            if(value<1000)return value.ToString(C);
+            decimal scaled=value;int unit=0;
+            while(scaled>=1000m&&unit<Units.Length-1){scaled/=1000m;unit++;}
+            int places=condensed&&scaled>=10m?0:1;
+            decimal rounded=Math.Round(scaled,places,MidpointRounding.AwayFromZero);
+            if(rounded>=1000m&&unit<Units.Length-1){rounded=1m;unit++;}
+            return rounded.ToString("0.#",C)+Units[unit];
+        }
         internal static string Count(long value,bool shortForm) {
             if(value<1000)return value.ToString(C);
-            string[] units={"","K","M","B","T","P","E"};
             double n=value;int i=0;
-            while(n>=1000 && i<units.Length-1){n/=1000.0;i++;}
+            while(n>=1000 && i<Units.Length-1){n/=1000.0;i++;}
             int places=shortForm?(n<10?1:0):(n<10?2:(n<100?1:0));
-            if(Math.Round(n,places,MidpointRounding.AwayFromZero)>=1000 && i<units.Length-1){n/=1000.0;i++;}
-            return n.ToString(places==2?"0.00":places==1?"0.0":"0",C)+units[i];
+            if(Math.Round(n,places,MidpointRounding.AwayFromZero)>=1000 && i<Units.Length-1){n/=1000.0;i++;}
+            return n.ToString(places==2?"0.00":places==1?"0.0":"0",C)+Units[i];
         }
         internal static string Rate(double? v,bool compact) {
             if(!v.HasValue)return "—";
@@ -90,12 +101,12 @@ namespace CodexTokenMeter {
             double? speed=u.Speed(now);
             float s=Math.Max(0.42f,Math.Min(3.5f,anchor.Scale));
             bool dark=anchor.Background.GetBrightness()<.54f;
-            for(int mode=compact?1:-1;mode<=4;mode++){
+            for(int mode=compact?1:0;mode<=4;mode++){
                 bool condensed=mode>=2;
                 int space=(int)Math.Round((mode<=0?17:mode==1?13:mode==2?10:7)*s);
                 int margin=(int)Math.Round((mode<2?11:6)*s);
                 int max=anchor.FreeRight-anchor.Text.Right-space-margin;
-                string amount=thisTurn && !u.HasTurn?"—":mode<0?Texts.Number(total):Texts.Count(total,condensed),rate=Texts.Rate(speed,condensed);
+                string amount=thisTurn && !u.HasTurn?"—":Texts.InlineTokens(total,condensed),rate=Texts.Rate(speed,condensed);
                 float fs=Math.Max(9.0f,(mode<=0?18.5f:mode==1?18f:mode==2?16.5f:mode==3?15f:13f)*s);
                 int h=Math.Max(16,(int)Math.Ceiling(28*s));
                 if(max<28)continue;
@@ -148,7 +159,7 @@ namespace CodexTokenMeter {
                 if(w<=max && w<=bmp.Width) {
                     Bitmap cropped=bmp.Clone(new Rectangle(0,0,w,h),PixelFormat.Format32bppPArgb);bmp.Dispose();
                     return new PaintResult{Picture=cropped,At=new Point(anchor.Text.Right+space,anchor.Center.Y-h/2-1),
-                        Mode=new string[]{"Exact","Standard","Compact","Short","Minimal","Micro"}[mode+1],Label=amount+" / "+rate+" t/s"+(hasAverage?" "+text.AverageShort+" "+Texts.Rate(u.Average,false):"")+(hasCost?" "+cost:"")};
+                        Mode=new string[]{"Standard","Compact","Short","Minimal","Micro"}[mode],Label=amount+" / "+rate+" t/s"+(hasAverage?" "+text.AverageShort+" "+Texts.Rate(u.Average,false):"")+(hasCost?" "+cost:"")};
                 }
                 bmp.Dispose();
             }
@@ -156,7 +167,7 @@ namespace CodexTokenMeter {
             int gutter=(int)Math.Ceiling(s*6), available=anchor.FreeRight-anchor.Text.Right-2*gutter;
             int height=(int)Math.Ceiling(30*s);
             if(available<28 || height<21)return null;
-            string top=(thisTurn?"Δ ":"")+(thisTurn && !u.HasTurn?"—":Texts.Count(total,true)),bottom=Texts.Rate(speed,true)+"/s";
+            string top=(thisTurn?"Δ ":"")+(thisTurn && !u.HasTurn?"—":Texts.InlineTokens(total,true)),bottom=Texts.Rate(speed,true)+"/s";
             using(var canvas=new Bitmap(Math.Min(available,300),height,PixelFormat.Format32bppPArgb))
             using(var g=Graphics.FromImage(canvas))
             using(var f=new Font("Segoe UI Semibold",Math.Max(9.0f,12.2f*s),FontStyle.Regular,GraphicsUnit.Pixel)){

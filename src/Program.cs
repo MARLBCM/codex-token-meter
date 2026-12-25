@@ -16,10 +16,11 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("Codex Token Meter")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 MARLBCM")]
 [assembly: AssemblyMetadata("SPDX-License-Identifier","LicenseRef-MITNC-1.0")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion(CodexTokenMeter.Program.Release+".0")]
+[assembly: AssemblyFileVersion(CodexTokenMeter.Program.Release+".0")]
 namespace CodexTokenMeter {
     internal static class Program {
+        internal const string Release="1.3.1";
 #if METER_LIFETIME_TEST
         internal const string Name=@"Local\CodexTokenMeter.IsolatedTest.v1.";
         internal const bool ShowTray=false;
@@ -362,7 +363,7 @@ namespace CodexTokenMeter {
         void DrawIfChanged(Usage u,IntPtr hwnd,long tick) {
             DateTime now=DateTime.UtcNow;
             FxRate fx=CurrencyRate;
-            string code=u.Id+";"+(turn.Checked?u.TurnTotal:u.Total)+";"+Texts.Rate(u.Speed(now),false)+";"+Texts.Rate(u.Average,false)+";"+
+            string code=u.Id+";"+(turn.Checked&&!u.HasTurn?"—":(turn.Checked?u.TurnTotal:u.Total).ToString(CultureInfo.InvariantCulture))+";"+Texts.Rate(u.Speed(now),false)+";"+Texts.Rate(u.Average,false)+";"+
                 anchor.Text.ToString()+"/"+anchor.FreeRight+"/"+dark+"/"+compact.Checked+"/"+turn.Checked+"/"+language.Text.IsEnglish+"/"+anchor.English+
                 "/"+CostDisplay.Amount(u,fx,turn.Checked,true);
             if(viewKey==code && display.Showing) {

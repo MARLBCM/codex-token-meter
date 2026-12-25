@@ -1,5 +1,12 @@
 # 更新记录 · Changelog
 
+## 1.3.1
+
+- 主栏的会话和本轮用量自动缩写，悬浮卡片与托盘明细保留完整数字。速率、费用与同步数据保持原有精度。
+- 增加单位进位、窄窗口和中英文布局的显示测试。
+
+**English** — The overlay now abbreviates session and turn totals. Hover or open the tray details for exact values. New tests cover rounding at unit boundaries and both interface languages.
+
 ## 1.3.0
 
 - 新增可选的拾录同步，按会话更新普通、归档问答和用量。通用版本默认关闭同步。

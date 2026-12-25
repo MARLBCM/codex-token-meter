@@ -110,6 +110,8 @@ Review the command and trust it in Codex before use. This entry starts the meter
 
 ## Reading the numbers
 
+Session and turn totals on the overlay use `K`, `M` or `B` for thousands, millions or billions, with at most one decimal place. Narrow layouts may round further. For example, a label of `1.3M tokens` expands to an exact count of `1,284,600` on hover or in the tray details. Cost estimates and sync use the original counts.
+
 | Field | Meaning |
 | --- | --- |
 | Session tokens | The cumulative total reported for the active chat, with the local index as a fallback. Cached input is part of input. Reasoning is part of output. Repeated context can make the total exceed the context window. |

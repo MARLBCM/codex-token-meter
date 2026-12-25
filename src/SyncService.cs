@@ -27,7 +27,7 @@ namespace CodexTokenMeter {
             req.Method="POST";req.ContentType="application/json";req.Accept="application/json";
             req.AllowAutoRedirect=false;req.UseDefaultCredentials=false;req.PreAuthenticate=false;
             req.Timeout=16000;req.ReadWriteTimeout=16000;req.ContentLength=body.Length;
-            req.UserAgent="CodexTokenMeter/1.3.0";
+            req.UserAgent="CodexTokenMeter/"+Program.Release;
             req.Headers["OAI-Sites-Authorization"]="Bearer "+account.service;
             req.Headers["X-Recall-Device"]=account.deviceKey;
             lock(gate){if(cancelled)throw new OperationCanceledException();active=req;}
@@ -75,7 +75,7 @@ namespace CodexTokenMeter {
             return Encoding.UTF8.GetBytes(new JavaScriptSerializer{MaxJsonLength=2700000,RecursionLimit=36}.Serialize(data));
         }
         internal string Hello(){
-            var ack=send(Encode(new{v=1,action="hello",version="1.3.0",name=account.name}));
+            var ack=send(Encode(new{v=1,action="hello",version=Program.Release,name=account.name}));
             string result=Wire.Str(ack,"state");
             if(result=="active"){
                 if(Wire.Num(ack,"v")!=1||Wire.Str(ack,"code")!=account.Id.Substring(0,10))throw new InvalidDataException();

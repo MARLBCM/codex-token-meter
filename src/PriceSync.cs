@@ -130,7 +130,7 @@ namespace CodexTokenMeter {
             if((int)ServicePointManager.SecurityProtocol!=0)ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             var request=(HttpWebRequest)WebRequest.Create(url);
             request.Method="GET";request.AllowAutoRedirect=false;request.UseDefaultCredentials=false;
-            request.UserAgent="CodexTokenMeter/1.3.0";
+            request.UserAgent="CodexTokenMeter/"+Program.Release;
             request.Accept=url==PriceBook.Url?"text/markdown":"application/json";
             request.Timeout=10000;request.ReadWriteTimeout=10000;
             request.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;

@@ -27,6 +27,26 @@ class LayoutTest {
  static int Main(string[] args) {
    string dir=args[0];var finder=new Locator();var rates=new PriceSync(null);
    var data=TestData(rates.Prices);DateTime now=DateTime.UtcNow;
+   long[] samples={0,999,1000,1050,12349,12350,999949,999950,1000000,1284600,165712345,999949999,999950000,1234567890,1000000000000,Int64.MaxValue};
+   string[] expected={"0","999","1K","1.1K","12.3K","12.4K","999.9K","1M","1M","1.3M","165.7M","999.9M","1B","1.2B","1T","9.2E"};
+   for(int i=0;i<samples.Length;i++)
+       Check(Texts.InlineTokens(samples[i])==expected[i],"short token count "+samples[i]);
+   Check(Texts.InlineTokens(999500,true)=="1M","narrow rounding promotes the unit");
+   Check(Texts.InlineTokens(165712345,true)=="166M","minimal width abbreviation");
+   var probe=data.Copy();probe.Total=165712345;probe.TurnTotal=64200;
+   var wide=new Anchor{Text=new Rectangle(49,12,75,18),FreeRight=1160,Background=Color.FromArgb(55,54,52)};
+   foreach(UiText text in new[]{UiText.Chinese,UiText.English}){
+      foreach(bool compact in new[]{false,true})
+      foreach(bool turn in new[]{false,true}){
+         using(var row=Row.Build(wide,probe,now,compact,turn,text)){
+            Check(row!=null&&row.Label.StartsWith(turn?"64.2K / ":"165.7M / ",StringComparison.Ordinal),"both languages and scopes stay abbreviated");
+         }
+      }
+      Check(text.Tooltip(probe,now).Contains("165,712,345"),"tray hover retains exact counter");
+   }
+   Check(Texts.Number(probe.Total)=="165,712,345"&&Texts.Number(probe.TurnTotal)=="64,200","detail fields keep exact counts");
+   probe.HasTurn=false;
+   using(var row=Row.Build(wide,probe,now,false,true))Check(row!=null&&row.Label.StartsWith("— / ",StringComparison.Ordinal),"no turn does not borrow the session count");
    var hover=new HoverDelay();Rectangle hoverHit=new Rectangle(500,300,200,24);
    Check(!hover.WantsCard(hoverHit,new Point(540,306),10,false),"dwell before showing");
    Check(!hover.WantsCard(hoverHit,new Point(536,306),114,false),"moving across the meter");
@@ -90,6 +110,7 @@ class LayoutTest {
         using(var row=Row.Build(hit,data,now,false,false,text,money)){
          Check(row!=null && row.At.X>hit.Text.Right && row.Area.Right<hit.FreeRight,tag+" right placement");
          if(row==null)continue;
+         Check(row.Label.StartsWith("1.3M / ",StringComparison.Ordinal),tag+" abbreviated total");
          Check(row.Label.Contains("≈")&&row.Label.Contains(text.AverageShort),tag+" average and fees");
          finder.OwnInk=new PixelBand(row.Picture,row.At);
          g.DrawImageUnscaled(row.Picture,row.At.X+1200,row.At.Y-32);
