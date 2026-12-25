@@ -1,0 +1,32 @@
+# Build products
+bin/
+obj/
+build/
+*.exe
+*.pdb
+*.zip
+*.7z
+*.log
+*.tmp
+
+# Local IDE settings
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini
+
+# Local profiles, data and test captures
+.codex/
+.env
+.env.*
+config.toml
+auth.json
+hooks.json
+*.sqlite*
+*.jsonl
+sessions/
+archived_sessions/
+codex-clipboard-*.png
