@@ -1,27 +1,55 @@
 # Codex Token Meter
 
-一个简单的 Codex token 计算器，帮你统计已用 token 量、平均速率和实时速率。
+**简体中文** · [English](README.en.md)
 
-在 Windows 版 Codex 的「完全访问」右侧就能看到这三个数字。鼠标停在读数上可展开用量明细，移开后继续输入。
+一个简单的 Codex token 计算器，帮你统计已用 token 量、平均速率和实时速率。现在也能按 OpenAI 的公开 API 价格估算费用，用你选择的货币显示。
+
+读数跟随 Windows 版 Codex 的当前本地会话，显示在「完全访问」或「Full access」右侧。把鼠标停在数字上就能看明细。
 
 **[下载 Windows x64 程序](https://github.com/MARLBCM/codex-token-meter/releases/latest/download/CodexTokenMeter.exe)** · [版本与校验值](https://github.com/MARLBCM/codex-token-meter/releases/latest) · [反馈问题](https://github.com/MARLBCM/codex-token-meter/issues) · [MITNC-1.0 许可](LICENSE)
 
-A local, unofficial token and output rate overlay for Codex on Windows. The current release recognizes the Simplified Chinese “完全访问” label.
+Track Codex token usage, output speed and estimated API costs in English or Simplified Chinese. [Read the English guide](README.en.md).
 
 ![用模拟数据展示主栏与悬浮明细](docs/preview.png)
 
-*图中是模拟数据。不同会话的用量与上下文上限由本机 Codex 上报。*
+*示例使用模拟数据。[查看英文界面](docs/preview.en.png)*
 
 ## 快速使用
 
 需要 Windows x64、.NET Framework 4.8、系统自带的 Windows SQLite 和支持本地会话的 Codex 桌面应用。
 
 1. 从 [Releases](https://github.com/MARLBCM/codex-token-meter/releases) 下载独立的 `CodexTokenMeter.exe`，或按下文从源码构建。把程序放在固定目录。
-2. 在 Codex 打开本地会话，双击程序。只有在成功定位到「完全访问」及其右侧可用空间时才会绘制读数。请保持你需要的权限设置，无需为显示读数提高权限。
-3. 将鼠标停在读数上约 150 毫秒，查看输入、缓存命中、输出、推理、本轮累计和上下文上限。单击通知区域的绿色波形图标也可以查看明细。
+2. 在 Codex 打开本地会话，双击程序。定位到「完全访问」或「Full access」且右侧有空间时显示读数。请保持你需要的权限设置，无需为显示读数提高权限。
+3. 将鼠标停在读数上约 150 毫秒，查看输入、缓存命中、输出、推理、上下文上限，以及会话、本轮和最近一次请求的估算费用。单击通知区域的绿色波形图标也可以查看明细。
 4. 右键通知区域图标可切换紧凑显示、仅看本轮、暂停和退出。关闭最后一个 Codex 主窗口约 2 秒后计量器自动退出。最小化和切换应用不会终止进程。
 
 发布的程序未做代码签名。可以在下载目录运行 `Get-FileHash .\CodexTokenMeter.exe -Algorithm SHA256`，将结果与同一版本的 `SHA256SUMS.txt` 核对。
+
+从旧版升级时，右键托盘图标退出计量器，用新版替换原文件，再从同一位置启动。已有快捷方式无需修改。
+
+## 语言、货币与费用
+
+右键托盘里的绿色波形图标即可切换。语言、货币和费用偏好会保留到下次启动。
+
+| 菜单 | 用途 |
+| --- | --- |
+| 语言 / Language | 跟随 Codex、简体中文或 English。自动模式先使用 Windows 界面语言，识别到权限标签后跟随标签。 |
+| 显示货币 | 默认参考界面语言和 Windows 地区。简体中文通常显示人民币，香港、澳门、台湾和新加坡使用对应地区的货币。英文在美国显示美元，在英国显示英镑。手选货币后，切换语言不会更改货币。 |
+| API 费用与价格 → 费用明细 | 查看普通输入、缓存命中、缓存写入和输出的金额，以及有报价的请求数。 |
+| API 费用与价格 → 缺失档位时使用 | 优先采用请求记录的档位。未记录时按当前 Codex 配置推定，也可以指定 Standard、Fast 或 Ultrafast。 |
+| API 费用与价格 → 立即更新价格和汇率 | 手动刷新公开报价。这里也能关闭自动更新或隐藏费用。 |
+
+支持 21 种货币，包括 CNY、USD、EUR、GBP、HKD、TWD、JPY、SGD、CAD、AUD、KRW、INR、CHF、NZD、BRL、MXN、THB、MYR、PHP、IDR 和 MOP。
+
+### 费用怎么算
+
+**≈ 表示按公开 API token 单价估算的等值费用。** 实际订阅用量、优惠和扣费以服务商账单为准。估算只覆盖日志里的模型 token，未计工具调用费、税费、区域加价或专属折扣。
+
+- 逐次使用请求的模型和档位。普通输入等于总输入减去缓存命中和写入。分别计算普通输入、缓存读取、写入、输出，再把每次请求的美元金额相加。推理 token 已包含在输出里。[OpenAI 官方价格](https://developers.openai.com/api/docs/pricing/)
+- 有长上下文价格的模型，按单次请求的总输入量（含缓存）选择价格。当前分界为 272,000，超过后整次请求按长上下文价计。上下文窗口大小和会话累计量都不会触发长上下文价。
+- 缓存写入按记录中的 30 分钟或 12 小时计价。写入时长缺失时按 30 分钟估算。[缓存计价规则](https://developers.openai.com/api/docs/guides/prompt-caching)
+- 未记录档位时读取 `config.toml` 顶层的 `service_tier`，`priority` 对应 Fast，缺省为 Standard。推定档位会明确标记。更新报价或改变缺失档位设置后，会用新假设重算历史记录。[Fast 模式说明](https://developers.openai.com/api/docs/guides/fast-mode)
+- 用 [Frankfurter](https://frankfurter.dev/) 的美元参考汇率换算，明细中可见汇率和日期。更新汇率只影响换算结果。`—` 表示没有可用报价，`*` 表示只有部分用量可计价。小额保留更多小数。
 
 ### 随 Codex 打开
 
@@ -67,16 +95,18 @@ A local, unofficial token and output rate overlay for Codex on Windows. The curr
 | 会话平均速度 | 用所有可计时轮次的输出 token 总量除以对应总秒数。排除轮次之间的等待和可识别的工具等待，可能包括网络与首字延时。 |
 | 最近调用 / 上下文上限 | 最近一次请求上报的总 token 和会话事件给出的有效窗口。即使用量未增加，窗口也可以随新一轮更新。 |
 
-Codex 分批写入用量事件，长回复中读数可能间歇更新。工具不会预测尚未上报的 token，也不会估算账单或套餐余额。
+Codex 分批写入用量事件，长回复中读数可能间歇更新。程序不预测尚未上报的 token。
 
 ## 工作方式与隐私
 
-- 只读访问 `CODEX_HOME` 或用户目录下的 `.codex`。从 `.codex-global-state.sqlite` 取得当前本地会话标识，从 `state_*.sqlite` 与 `thread_history_*.sqlite` 读取索引及轮次状态。按行扫描对应的本地会话日志，只解析用量与轮次事件。
+- 只读访问 `CODEX_HOME` 或用户目录下的 `.codex`。从 `.codex-global-state.sqlite` 取得当前本地会话标识，从 `state_*.sqlite` 与 `thread_history_*.sqlite` 读取索引及轮次状态。按行扫描对应的会话日志，提取用量、模型、档位和轮次信息。
 - 切换会话后先显示该会话的累计量，再在后台补齐明细。最近 6 个会话在内存中保留读取位置。切换到没有本地记录的页面时收起读数。
 - 窗口位于前台时，在内存中匹配底部区域的橙色标签和加号特征。使用透明、鼠标可穿透的独立窗口，不占用输入框布局，不抢键盘焦点。狭窄时缩短数字或省略部分字段。空间不足时可从托盘查看。
-- 计量器不需要 API 密钥，无联网采集，不保存截屏和会话副本，不读剪贴板，不记录按键。可选的 `--diagnostics` 仅在运行期间通过内存映射提供状态、数字、会话标识前缀等诊断信息，默认关闭。
+- 不需要 API 密钥，不上传会话、模型、设置或统计数据，不保存截屏和对话副本，不读剪贴板，不记录按键。可选的 `--diagnostics` 仅在运行期间通过内存映射提供状态、数字、会话标识前缀等诊断信息，默认关闭。
+- 默认首次启动和之后每 24 小时在后台下载 [OpenAI 价格表](https://developers.openai.com/api/docs/pricing.md) 与 [Frankfurter 汇率](https://frankfurter.dev/)。所有用户使用相同的两个 HTTPS 请求。失败时保留最近一次有效数据或内置快照，运行期间一小时后重试。关闭计量器后停止更新。
+- 偏好和报价缓存位于 `%LOCALAPPDATA%\CodexTokenMeter`。如需从第一次启动起离线运行，可提前在该目录的 `billing.txt` 添加单独一行 `sync=off`。关闭自动更新后仍可手动刷新。隐藏金额与关闭联网是两个独立选项。
 
-当前验证环境为 OpenAI.Codex 26.1218.6710.0 的简体中文界面。普通云端聊天、远程任务、不同权限标签或其他界面语言可能无法显示。客户端更新后，本地数据格式和定位逻辑也可能需要调整。
+在 OpenAI.Codex 26.1218.6710.0 简体中文界面验证过本机数据，英文定位使用多字体、明暗主题和缩放测试。普通云端聊天、远程任务、其他权限标签或其他界面语言可能无法显示。客户端更新后，本地数据格式和定位逻辑也可能需要调整。
 
 ## 从源码构建
 
@@ -86,7 +116,7 @@ Codex 分批写入用量事件，长回复中读数可能间歇更新。工具�
 .\build.ps1 -Test
 ```
 
-产物是 `bin\CodexTokenMeter.exe`，示例图是 `bin\HoverExample.png`。去掉 `-Test` 可只构建程序。
+产物是 `bin\CodexTokenMeter.exe`，示例图是 `bin\HoverExample.png` 和 `bin\HoverExample.en.png`。去掉 `-Test` 可只构建程序。随包的 `data` 目录包含已注明日期的公开报价快照，测试无需联网。
 
 测试使用合成会话、独立数据库和测试窗口，覆盖数据去重、跨轮均速、上下文变化、连续切换、布局缩放以及退出行为。可选的 `-ImeFixture` 参数接受本地测试图片，用于复测输入法候选框遮挡。请勿把包含个人信息的截图或日志提交到仓库。
 

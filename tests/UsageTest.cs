@@ -95,6 +95,9 @@ class UsageTest {
         Feed(context,Count(3,45000,1200,1200).Replace("200000","950000"));
         Check(context.Meter.Data.ContextText=="46,200 / 950,000" && context.Meter.Data.Total==46200,"limit-only change without duplicate usage");
         Check(Wire.LocalRoute("{\"route\":\"/local/"+A+"?p=1\"}")==A,"valid route");
+        Check(Wire.LocalRoute("\"/local/"+A+"\"")==A,"JSON string route");
+        Check(Wire.LocalRoute("/codex/local/"+B+"#panel")==B,"plain path");
+        Check(Wire.LocalRoute("\"/local/../"+B+"\"")=="","malformed JSON string route");
         Check(Wire.LocalRoute("{\"route\":\"/settings\",\"row\":\""+A+"\"}")=="","unrelated page");
         Check(Wire.LocalRoute("{\"route\":\"/local/../"+A+"\"}")=="","malformed route");
         var pa=FileName(home,A);var pb=FileName(home,B);

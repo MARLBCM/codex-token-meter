@@ -18,7 +18,9 @@ $common=@(
     '/reference:System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll',
     ("/win32manifest:"+(Join-Path $src 'app.manifest')),
     ("/win32icon:"+(Join-Path $src 'Meter.ico')),
-    ("/resource:"+$license+",LICENSE")
+    ("/resource:"+$license+",LICENSE"),
+    ("/resource:"+(Join-Path $PSScriptRoot 'data\openai-prices.txt')+",openai-prices.txt"),
+    ("/resource:"+(Join-Path $PSScriptRoot 'data\exchange-rates.json')+",exchange-rates.json")
 )
 function Build-CodexTokenBinary {
     param([string]$FileName,[string]$EntryPoint,[string]$TestFile='')
@@ -47,9 +49,15 @@ try {
 if($Test) {
     Build-CodexTokenBinary -FileName 'LayoutTest.exe' -EntryPoint 'LayoutTest' -TestFile 'LayoutTest.cs'
     Build-CodexTokenBinary -FileName 'UsageTest.exe' -EntryPoint 'UsageTest' -TestFile 'UsageTest.cs'
+    Build-CodexTokenBinary -FileName 'BillingTest.exe' -EntryPoint 'BillingTest' -TestFile 'BillingTest.cs'
+    Build-CodexTokenBinary -FileName 'LanguageTest.exe' -EntryPoint 'LanguageTest' -TestFile 'LanguageTest.cs'
     Build-CodexTokenBinary -FileName 'LifetimeTest.exe' -EntryPoint 'LifetimeTest' -TestFile 'LifetimeTest.cs'
     Build-CodexTokenBinary -FileName 'WindowTest.exe' -EntryPoint 'WindowTest' -TestFile 'WindowTest.cs'
     Build-CodexTokenBinary -FileName 'ExitLoopTest.exe' -EntryPoint 'ExitLoopTest' -TestFile 'ExitLoopTest.cs'
+    & (Join-Path $bin 'BillingTest.exe')
+    if($LASTEXITCODE -ne 0){throw 'Billing or FX tests failed.'}
+    & (Join-Path $bin 'LanguageTest.exe')
+    if($LASTEXITCODE -ne 0){throw 'Language tests failed.'}
     & (Join-Path $bin 'LayoutTest.exe') $bin $ImeFixture
     if($LASTEXITCODE -ne 0){throw 'Layout tests failed.'}
     & (Join-Path $bin 'UsageTest.exe') $bin

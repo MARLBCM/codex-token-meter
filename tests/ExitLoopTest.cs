@@ -25,7 +25,9 @@ class ExitLoopTest {
         using(var host=new TestWindow()) {
             if(source.Read()!=Presence.Open)return 4;
             Stopwatch sw=new Stopwatch();
-            using(var close=new Timer{Interval=250})using(var limit=new Timer{Interval=7000})using(var widget=new Widget(false,source)){
+            var settings=new LanguageSettings(null,System.Globalization.CultureInfo.InvariantCulture);
+            var billing=new BillingSettings(null,"USD",null);
+            using(var close=new Timer{Interval=250})using(var limit=new Timer{Interval=7000})using(var widget=new Widget(false,source,settings,billing)){
                 close.Tick+=delegate{close.Stop();host.Dispose();sw.Restart();};
                 limit.Tick+=delegate{limit.Stop();Application.ExitThread();};
                 close.Start();limit.Start();Application.Run(widget);

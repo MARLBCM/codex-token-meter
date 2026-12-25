@@ -33,7 +33,7 @@ namespace CodexTokenMeter {
                     WindowStyle=ProcessWindowStyle.Hidden
                 }))return true;
             }catch{
-                MessageBox.Show("未能打开 Windows 中的 Codex 桌面应用。请检查 ChatGPT / Codex 是否仍已安装。","Codex Token Meter",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                MessageBox.Show(LanguageSettings.ForUser().Text.LaunchFailed,"Codex Token Meter",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 return false;
             }
         }

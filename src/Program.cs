@@ -16,8 +16,8 @@ using System.Collections.Generic;
 [assembly: AssemblyProduct("Codex Token Meter")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 MARLBCM")]
 [assembly: AssemblyMetadata("SPDX-License-Identifier","LicenseRef-MITNC-1.0")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyFileVersion("1.2.0.0")]
 namespace CodexTokenMeter {
     internal static class Program {
 #if METER_LIFETIME_TEST
@@ -92,6 +92,14 @@ namespace CodexTokenMeter {
         int reading,disposeStarted;
         string selected="";
         long switches,lastSwitchMs;
+        readonly LanguageSettings language;
+        readonly BillingSettings billing;
+        readonly PriceSync prices;
+        readonly BillingMenu billingMenu;
+        FxRate CurrencyRate {get{return billing.Show?prices.Exchange.Get(billing.Unit(language.Text)):null;}}
+        readonly ToolStripItem showDetails,showLicense,quit;
+        readonly ToolStripMenuItem languages=new ToolStripMenuItem();
+        readonly ToolStripMenuItem[] choices=new ToolStripMenuItem[3];
         ToolStripMenuItem compact,turn,pause;
         Details card;
         Form license;
@@ -100,10 +108,14 @@ namespace CodexTokenMeter {
         Anchor anchor;
         string viewKey="",tipKey="",state="starting",lastGood="",previousStatus="",label="";
         long hints;
-        long nextLocate,nextPoll,nextInfo,lastShown,signs,paints,verified,lastMatch;
+        long nextLocate,nextPoll,nextInfo,lastShown,signs,paints,verified,lastMatch,nextRates;
+        DateTime configWrite;
         int notFound;
         bool dark=true;
-        internal Widget(bool enableDiagnostics,IWindowSource hostWindows) {
+        internal Widget(bool enableDiagnostics,IWindowSource hostWindows,LanguageSettings settings=null,BillingSettings charges=null) {
+            language=settings??LanguageSettings.ForUser();
+            billing=charges??BillingSettings.ForUser();
+            prices=new PriceSync(charges==null?BillingSettings.Folder:null);
             lifetime=new Lifetime(hostWindows);
             if(enableDiagnostics)try{
                 diagnostic=MemoryMappedFile.CreateOrOpen(Program.Name+"Summary",4096,MemoryMappedFileAccess.ReadWrite);
@@ -112,27 +124,90 @@ namespace CodexTokenMeter {
             icon=AppIcon.Make(32);
             menu=new ContextMenuStrip();
             menu.ShowCheckMargin=true;menu.ShowImageMargin=false;
-            menu.Items.Add("查看用量明细",null,delegate{OpenDetails();});
+            showDetails=menu.Items.Add("",null,delegate{OpenDetails();});
             menu.Items.Add(new ToolStripSeparator());
-            compact=Option("紧凑显示");
-            turn=Option("只显示本轮用量  Δ");
-            pause=Option("暂停显示");
+            compact=Option();
+            turn=Option();
+            pause=Option();
+            menu.Items.Add(languages);
+            AddLanguage(LanguageMode.Auto,"");
+            AddLanguage(LanguageMode.Chinese,"简体中文");
+            AddLanguage(LanguageMode.English,"English");
+            billingMenu=new BillingMenu(menu,billing,prices,BillingChanged,delegate{UpdatePrices(true);});
+            menu.Opening+=delegate{billingMenu.Fill(language.Text,data);};
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("查看许可证",null,delegate{ShowLicense();});
-            menu.Items.Add("退出计量器",null,delegate{ExitThread();});
+            showLicense=menu.Items.Add("",null,delegate{ShowLicense();});
+            quit=menu.Items.Add("",null,delegate{ExitThread();});
             tray=new NotifyIcon{Icon=icon,Text="Codex Token Meter",ContextMenuStrip=menu,Visible=Program.ShowTray};
+            ApplyLanguage();
             tray.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left)OpenDetails();};
             IntPtr ownDispatcher=ui.Handle;
             routes=new RouteWatch(Source.DefaultHome,OnRoute);
             pulse.Interval=48;pulse.Tick+=Tick;pulse.Start();Tick(null,EventArgs.Empty);
         }
-        ToolStripMenuItem Option(string caption){
-            var item=new ToolStripMenuItem(caption){CheckOnClick=true};
+        void InvalidatePrice(){
+            nextPoll=nextInfo=0;
+            tipKey=viewKey="";
+        }
+        void BillingChanged(){
+            if(!billing.Save())
+                tray.ShowBalloonTip(3500,"Codex Token Meter",language.Text.T("费用偏好仅对本次运行生效。","Cost preferences apply until the meter exits."),ToolTipIcon.Warning);
+            nextRates=0;
+            InvalidatePrice();
+        }
+        void UpdatePrices(bool manual){
+            if(!manual&&!billing.Online)return;
+            prices.Refresh(manual,Post,delegate{
+                InvalidatePrice();
+                if(manual){
+                    bool ok=!prices.PriceOffline&&!prices.FxOffline;
+                    string message=ok?language.Text.T("价格和汇率已更新。","Prices and exchange rates updated."):
+                        language.Text.T("部分数据源不可用，已保留最近有效报价。","Some data is unavailable. Previous rates are still in use.");
+                    tray.ShowBalloonTip(3000,"Codex Token Meter",message,ok?ToolTipIcon.Info:ToolTipIcon.Warning);
+                }
+            });
+        }
+        void CheckRates(long now){
+            if(now<nextRates)return;
+            nextRates=now+5000;
+            UpdatePrices(false);
+            try{
+                string path=Path.Combine(Source.DefaultHome,"config.toml");
+                DateTime stamp=File.GetLastWriteTimeUtc(path);
+                if(stamp!=configWrite){
+                    configWrite=stamp;
+                    string value=BillingSettings.ReadTier(path);
+                    if(value!=billing.ConfiguredTier){billing.ConfiguredTier=value;InvalidatePrice();}
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        void AddLanguage(LanguageMode mode,string caption){
+            var item=new ToolStripMenuItem(caption);
+            item.Click+=delegate{
+                bool saved=language.Choose(mode);
+                ApplyLanguage();
+                if(!saved)tray.ShowBalloonTip(3500,"Codex Token Meter",language.Text.SaveFailed,ToolTipIcon.Warning);
+            };
+            choices[(int)mode]=item;
+            languages.DropDownItems.Add(item);
+        }
+        void ApplyLanguage(){
+            UiText text=language.Text;
+            showDetails.Text=text.MenuDetails;
+            compact.Text=text.Compact;turn.Text=text.TurnOnly;pause.Text=text.Pause;
+            languages.Text=text.Language;choices[(int)LanguageMode.Auto].Text=text.Automatic;
+            for(int i=0;i<choices.Length;i++)choices[i].Checked=i==(int)language.Mode;
+            showLicense.Text=text.License;quit.Text=text.Exit;
+            if(card!=null && !card.IsDisposed)card.SetLanguage(text);
+            viewKey=tipKey="";nextInfo=0;
+        }
+        ToolStripMenuItem Option(){
+            var item=new ToolStripMenuItem{CheckOnClick=true};
             item.CheckedChanged+=delegate{viewKey="";nextLocate=0;nextInfo=0;};menu.Items.Add(item);return item;
         }
         void OpenDetails() {
             if(card!=null && !card.IsDisposed){card.Activate();return;}
-            card=new Details(data,dark);card.ShowNearTray();
+            card=new Details(data,dark,language.Text,CurrencyRate,prices.Prices.Date);card.ShowNearTray();
         }
         void ShowLicense() {
             if(license!=null && !license.IsDisposed){
@@ -186,17 +261,22 @@ namespace CodexTokenMeter {
             if(next.Total<data.Total&&next.Status=="pending")return;
             bool repaint=data.Total!=next.Total||data.Running!=next.Running||data.Status!=next.Status||
                 next.LastAt!=data.LastAt||data.HasSample!=next.HasSample||next.Turn!=data.Turn||
-                next.MaxContext!=data.MaxContext||next.LastContext!=data.LastContext;
+                next.MaxContext!=data.MaxContext||next.LastContext!=data.LastContext||next.Bill.TotalUsd!=data.Bill.TotalUsd||
+                next.Bill.Tier!=data.Bill.Tier||next.Bill.Priced!=data.Bill.Priced;
             data=next;
-            if(repaint){nextInfo=0;Tick(null,EventArgs.Empty);}
+            if(repaint){nextInfo=0;tipKey="";Tick(null,EventArgs.Empty);}
         }
         void Request(){
             if(Interlocked.CompareExchange(ref reading,1,0)!=0)return;
+            PriceBook table=prices.Prices;string tier=billing.FallbackTier;
             ThreadPool.QueueUserWorkItem(delegate {
                 try {
                     Usage next=null;
-                    lock(readLock) {if(!closing)next=source.Poll();}
-                    if(next!=null)Post(delegate{Accept(next);});
+                    lock(readLock) {if(!closing)next=source.Poll(table,tier);}
+                    if(next!=null)Post(delegate{
+                        if(table!=prices.Prices||tier!=billing.FallbackTier)nextPoll=0;
+                        else Accept(next);
+                    });
                 }catch{}
                 finally {Interlocked.Exchange(ref reading,0);}
             });
@@ -218,7 +298,7 @@ namespace CodexTokenMeter {
             string key=viewKey+"/"+u.LastAt.Ticks+"/"+u.Total+"/"+u.Running+"/"+u.Status+"/"+u.ContextText;
             if(key==tipKey && tooltip.Showing)return;
             Rectangle available=Rectangle.Intersect(client,Screen.FromPoint(pointer).WorkingArea);
-            using(PaintResult popup=Details.Floating(display.Bounds,available,dpi,u,dark)){
+            using(PaintResult popup=Details.Floating(display.Bounds,available,dpi,u,dark,language.Text,CurrencyRate,prices.Prices.Date)){
                 if(popup==null||HostWindow.GetForegroundWindow()!=owner){CloseTip();return;}
                 if(!tooltip.Showing)hints++;
                 tooltip.Paint(popup);tipKey=key;
@@ -232,6 +312,7 @@ namespace CodexTokenMeter {
                 if(lifetime.Ended(clock.ElapsedMilliseconds)){ExitThread();return;}
                 if(details.WaitOne(0))OpenDetails();
                 long now=clock.ElapsedMilliseconds;
+                CheckRates(now);
                 IntPtr hwnd;Rectangle bounds;float dpi;
                 bool foreground=HostWindow.TryRead(out hwnd,out bounds,out dpi);
                 routes.Foreground(foreground);
@@ -252,7 +333,10 @@ namespace CodexTokenMeter {
                         if(stats!=null && display.Showing && locate.OwnInk!=null && band!=null)VerifyInk(hwnd,band);
                         Anchor found=locate.Find(band,display.Bounds);
                         if(found==null && anchor!=null)found=locate.Find(PixelBand.FromHost(bounds,dpi,null),display.Bounds);
-                        if(found!=null)lastMatch=now;
+                        if(found!=null){
+                            lastMatch=now;
+                            if(language.Observe(found))ApplyLanguage();
+                        }
                         else if(anchor!=null && now-lastMatch<2000)found=anchor;
                         nextLocate=now+(found==null?((++notFound>6)?800:230):370);
                         anchor=found;if(anchor!=null){notFound=0;signs++;}
@@ -272,12 +356,14 @@ namespace CodexTokenMeter {
         }
         void DrawIfChanged(Usage u,IntPtr hwnd,long tick) {
             DateTime now=DateTime.UtcNow;
+            FxRate fx=CurrencyRate;
             string code=u.Id+";"+(turn.Checked?u.TurnTotal:u.Total)+";"+Texts.Rate(u.Speed(now),false)+";"+Texts.Rate(u.Average,false)+";"+
-                anchor.Text.ToString()+"/"+anchor.FreeRight+"/"+dark+"/"+compact.Checked+"/"+turn.Checked;
+                anchor.Text.ToString()+"/"+anchor.FreeRight+"/"+dark+"/"+compact.Checked+"/"+turn.Checked+"/"+language.Text.IsEnglish+"/"+anchor.English+
+                "/"+CostDisplay.Amount(u,fx,turn.Checked,true);
             if(viewKey==code && display.Showing) {
                 state="visible";return;
             }
-            using(PaintResult row=Row.Build(anchor,u,now,compact.Checked,turn.Checked)) {
+            using(PaintResult row=Row.Build(anchor,u,now,compact.Checked,turn.Checked,language.Text,fx)) {
                 if(row==null){Clear("no-room");return;}
                 if(!client.Contains(row.Area)||HostWindow.GetForegroundWindow()!=hwnd){Clear("background");return;}
                 display.Paint(row);locate.OwnInk=new PixelBand(row.Picture,row.At);viewKey=code;paints++;label=row.Label;
@@ -300,10 +386,12 @@ namespace CodexTokenMeter {
         }
         void UpdateInfo(Usage u) {
             if(closing)return;
-            string hint=u.Local?"Codex  ·  "+Texts.Number(u.Total)+" tokens\n最近输出  "+Texts.Rate(u.Speed(DateTime.UtcNow),false)+" t/s":"Codex Token Meter\n等待本地 Codex 会话";
+            string hint=language.Text.Tooltip(u,DateTime.UtcNow);
+            string cost=CostDisplay.Amount(u,CurrencyRate);
+            if(cost!="—" && hint.Length+cost.Length<60)hint+="  "+cost;
             if(hint.Length>=63)hint=hint.Substring(0,62);
             if(tray.Text!=hint)tray.Text=hint;
-            if(card!=null && !card.IsDisposed)card.RefreshData(u);
+            if(card!=null && !card.IsDisposed)card.RefreshData(u,CurrencyRate,prices.Prices.Date);
             if(stats==null)return;
             string s=state+"    "+label+"\n"+u.DebugView()+"\n"+"checks="+signs+" draws="+paints+" visibleAndPassThrough="+verified+" hints="+hints+" hovers="+tooltip.Showing+" switches="+switches+" latestRenderMs="+lastSwitchMs+" lastShown="+lastShown+" ms  "+lastGood;
             if(s==previousStatus)return;

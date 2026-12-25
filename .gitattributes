@@ -3,5 +3,7 @@
 *.ps1 text eol=crlf
 *.md text eol=lf
 LICENSE text eol=lf
+data/*.json text eol=lf
+data/*.txt text eol=lf
 *.png binary
 *.ico binary

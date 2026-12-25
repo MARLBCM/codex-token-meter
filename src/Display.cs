@@ -83,7 +83,9 @@ namespace CodexTokenMeter {
     }
     internal static class Row {
         // Size negotiation never extends into a neighbouring native control.
-        internal static PaintResult Build(Anchor anchor,Usage u,DateTime now,bool compact,bool thisTurn) {
+        internal static PaintResult Build(Anchor anchor,Usage u,DateTime now,bool compact,bool thisTurn,UiText text=null,FxRate money=null) {
+            if(text==null)text=UiText.For(anchor.English);
+            string cost=CostDisplay.Amount(u,money,thisTurn,true);
             long total=thisTurn && u.HasTurn?u.TurnTotal:u.Total;
             double? speed=u.Speed(now);
             float s=Math.Max(0.42f,Math.Min(3.5f,anchor.Scale));
@@ -98,7 +100,7 @@ namespace CodexTokenMeter {
                 int h=Math.Max(16,(int)Math.Ceiling(28*s));
                 if(max<28)continue;
                 Bitmap bmp=new Bitmap(Math.Min(1500,Math.Max(64,(int)(560*s))),h,PixelFormat.Format32bppPArgb);
-                int w;bool hasAverage=false;
+                int w;bool hasAverage=false,hasCost=false;
                 using(Graphics g=Graphics.FromImage(bmp))
                 using(var main=new Font("Segoe UI Semibold",fs,FontStyle.Regular,GraphicsUnit.Pixel))
                 using(var sub=new Font("Segoe UI",Math.Max(9.0f,fs*.86f),FontStyle.Regular,GraphicsUnit.Pixel)){
@@ -122,15 +124,23 @@ namespace CodexTokenMeter {
                     Drawing.Write(g,rate,main,accent,x,cy);x+=Drawing.Width(g,rate,main)+(mode<=1?4:2)*s;
                     string unit=mode<4?"t/s":"/s";
                     Drawing.Write(g,unit,sub,dim,x,cy+.6f*s);x+=Drawing.Width(g,unit,sub);
-                    if(mode<=0)using(var zh=new Font("Microsoft YaHei UI",Math.Max(9f,fs*.79f),FontStyle.Regular,GraphicsUnit.Pixel)){
+                    if(mode<=0)using(var caption=new Font(text.Font,Math.Max(9f,fs*(text.IsEnglish ? .86f : .79f)),FontStyle.Regular,GraphicsUnit.Pixel)){
                         string average=Texts.Rate(u.Average,false);
-                        float need=33*s+Drawing.Width(g,"均速",zh)+Drawing.Width(g,average,main)+Drawing.Width(g,"t/s",sub);
+                        float need=33*s+Drawing.Width(g,text.AverageShort,caption)+Drawing.Width(g,average,main)+Drawing.Width(g,"t/s",sub);
                         if(x+need+4<=max){
                             hasAverage=true;x+=12*s;
                             using(Pen pen=new Pen(Color.FromArgb(78,dim),Math.Max(1.0f,s)))g.DrawLine(pen,x,cy-6.5f*s,x,cy+6.5f*s);
-                            x+=11*s;Drawing.Write(g,"均速",zh,dim,x,cy);x+=Drawing.Width(g,"均速",zh)+6*s;
+                            x+=11*s;Drawing.Write(g,text.AverageShort,caption,dim,x,cy);x+=Drawing.Width(g,text.AverageShort,caption)+6*s;
                             Drawing.Write(g,average,main,fg,x,cy);x+=Drawing.Width(g,average,main)+4*s;
                             Drawing.Write(g,"t/s",sub,dim,x,cy+.6f*s);x+=Drawing.Width(g,"t/s",sub);
+                        }
+                    }
+                    if(mode<=1 && cost!="—"){
+                        float needed=22*s+Drawing.Width(g,cost,sub);
+                        if(x+needed+4<=max && x+needed+4<=bmp.Width){
+                            hasCost=true;x+=11*s;
+                            using(Pen pen=new Pen(Color.FromArgb(78,dim),Math.Max(1f,s)))g.DrawLine(pen,x,cy-6.5f*s,x,cy+6.5f*s);
+                            x+=11*s;Drawing.Write(g,cost,sub,fg,x,cy+.6f*s);x+=Drawing.Width(g,cost,sub);
                         }
                     }
                     w=(int)Math.Ceiling(x)+2;
@@ -138,7 +148,7 @@ namespace CodexTokenMeter {
                 if(w<=max && w<=bmp.Width) {
                     Bitmap cropped=bmp.Clone(new Rectangle(0,0,w,h),PixelFormat.Format32bppPArgb);bmp.Dispose();
                     return new PaintResult{Picture=cropped,At=new Point(anchor.Text.Right+space,anchor.Center.Y-h/2-1),
-                        Mode=new string[]{"Exact","Standard","Compact","Short","Minimal","Micro"}[mode+1],Label=amount+" / "+rate+" t/s"+(hasAverage?" avg "+Texts.Rate(u.Average,false):"")};
+                        Mode=new string[]{"Exact","Standard","Compact","Short","Minimal","Micro"}[mode+1],Label=amount+" / "+rate+" t/s"+(hasAverage?" "+text.AverageShort+" "+Texts.Rate(u.Average,false):"")+(hasCost?" "+cost:"")};
                 }
                 bmp.Dispose();
             }
@@ -179,7 +189,7 @@ namespace CodexTokenMeter {
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int mode);
         internal Rectangle Bounds=Rectangle.Empty; internal bool Showing;
         internal Overlay() {
-            CreateParams cp=new CreateParams();cp.Caption="Codex Token Meter · 读数";cp.Style=Popup;cp.ExStyle=Layered|Transparent|Tool|NoActivate;
+            CreateParams cp=new CreateParams();cp.Caption="Codex Token Meter";cp.Style=Popup;cp.ExStyle=Layered|Transparent|Tool|NoActivate;
             cp.Width=1;cp.Height=1;CreateHandle(cp);
         }
         protected override void WndProc(ref Message m){

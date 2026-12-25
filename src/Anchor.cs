@@ -65,13 +65,14 @@ namespace CodexTokenMeter {
         internal int FreeRight;
         internal Color Background;
         internal double Score;
-        internal bool Plus;
-        internal float Scale {get{return Text.Width/77f;}}
+        internal bool Plus,English;
+        internal static float MeasureScale(int width,bool english){return width/(english?88f:77f);}
+        internal float Scale {get{return MeasureScale(Text.Width,English);}}
         internal Point Center {get{return new Point(Text.Left+Text.Width/2,Text.Top+Text.Height/2);}}
         internal string Summary() {
             return String.Format(System.Globalization.CultureInfo.InvariantCulture,
-                "anchor={0}x{1} at {2},{3}  scale={4:F2}  gap={5}  bg={6:X6}  match={7:F2}  plus={8}",
-                Text.Width,Text.Height,Text.X,Text.Y,Scale,FreeRight-Text.Right,Background.ToArgb()&0xffffff,Score,Plus);
+                "anchor={0}x{1} at {2},{3}  scale={4:F2}  gap={5}  bg={6:X6}  match={7:F2}  plus={8}  label={9}",
+                Text.Width,Text.Height,Text.X,Text.Y,Scale,FreeRight-Text.Right,Background.ToArgb()&0xffffff,Score,Plus,English?"en":"zh-CN");
         }
     }
 
@@ -111,38 +112,57 @@ namespace CodexTokenMeter {
         }
         internal static bool Orange(int c){
             int r=(c>>16)&255,g=(c>>8)&255,b=c&255;
-            return r>134 && r-g>51 && g-b>15 && r-b>93 && g<191;
+            return (r>134 && r-g>51 && g-b>15 && r-b>93 && g<191)
+                || (r>172 && r-g>24 && g-b>7 && r-b>42 && g<229)
+                || (r>160 && r-g>80 && r-b>65 && b-g<75);
         }
     }
 
     internal sealed class Locator {
         const int NW=32, NH=9;
-        readonly double[] reference;
+        readonly double[] chinese;
+        readonly double[][] english;
         // Ignore our glyphs, while still seeing controls that move into the transparent gaps.
         internal PixelBand OwnInk;
         internal int Candidates,OrangePixels,MaxRow;
         internal double BestScore;
         // Render a synthetic label. No desktop capture or personal screenshot
         // is bundled with the program or required to build the reference.
-        internal static Bitmap ReferenceLabel(){
-            var image=new Bitmap(177,42,PixelFormat.Format32bppArgb);
+        internal static Bitmap ReferenceLabel(bool en=false,string face=null,bool titleCase=false,float size=19.25f,bool grid=false,bool light=false){
+            var image=new Bitmap(en?205:177,42,PixelFormat.Format32bppArgb);
+            var text=UiText.For(en);
             using(var g=Graphics.FromImage(image))
             using(var plus=new Pen(Color.White,2.2f))
-            using(var font=new Font("Microsoft YaHei UI",19.25f,FontStyle.Regular,GraphicsUnit.Pixel)){
+            using(var font=new Font(face??text.Font,size,FontStyle.Regular,GraphicsUnit.Pixel)){
                 Drawing.Setup(g);
-                g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
-                g.Clear(Color.FromArgb(55,54,52));
+                g.TextRenderingHint=grid?System.Drawing.Text.TextRenderingHint.AntiAliasGridFit:System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.Clear(light?Color.FromArgb(252,252,252):Color.FromArgb(55,54,52));
                 g.DrawLine(plus,5,20,23,20);
                 g.DrawLine(plus,14,11,14,29);
-                Drawing.Write(g,"完全访问",font,Color.FromArgb(228,90,16),48.75f,21);
+                Drawing.Write(g,en&&titleCase?"Full Access":text.FullAccess,font,light?Color.FromArgb(175,68,0):Color.FromArgb(228,90,16),48.75f,21);
             }
             return image;
         }
-        internal Locator() {
-            using(Bitmap b=ReferenceLabel()) {
+        static double[] Reference(bool en,string face=null,bool titleCase=false,float size=19.25f,bool grid=false,bool light=false) {
+            using(Bitmap b=ReferenceLabel(en,face,titleCase,size,grid,light)) {
                 var p=new PixelBand(b,Point.Empty); Rectangle r=InkBox(p,0,0,p.W,p.H);
-                reference=Signature(p,r);
+                return en?EnglishShape(p,r,Signature(p,r)):Signature(p,r);
             }
+        }
+        internal Locator() {
+            chinese=Reference(false);
+            var samples=new System.Collections.Generic.List<double[]>();
+            foreach(string font in new[]{"Segoe UI","Segoe UI Semibold","Arial"})
+            foreach(bool caps in new[]{false,true})
+            foreach(float size in new[]{11f,12f,13f,19.25f}){
+                samples.Add(Reference(true,font,caps,size));
+                samples.Add(Reference(true,font,caps,size,true));
+                if(size<=13){
+                    samples.Add(Reference(true,font,caps,size,false,true));
+                    samples.Add(Reference(true,font,caps,size,true,true));
+                }
+            }
+            english=samples.ToArray();
         }
         static Rectangle InkBox(PixelBand f,int x1,int y1,int x2,int y2) {
             int left=x2, right=x1-1, top=y2, bottom=y1-1;
@@ -163,14 +183,23 @@ namespace CodexTokenMeter {
             }
             return sig;
         }
+        // Include the short, rounded end of "access" at a finer scale to
+        // distinguish orange two-word labels with a similar first word.
+        static double[] EnglishShape(PixelBand p,Rectangle r,double[] label){
+            Rectangle tail=InkBox(p,r.Right-(int)Math.Round(.18*r.Width),r.Top,r.Right,r.Bottom);
+            double[] detail=Signature(p,tail);
+            double[] shape=new double[label.Length+detail.Length];
+            Array.Copy(label,shape,label.Length);Array.Copy(detail,0,shape,label.Length,detail.Length);
+            return shape;
+        }
         static double Correlation(double[] a,double[] b) {
             double sx=0,sy=0,sxx=0,syy=0,sxy=0;
             for(int i=0;i<a.Length;i++){sx+=a[i];sy+=b[i];sxx+=a[i]*a[i];syy+=b[i]*b[i];sxy+=a[i]*b[i];}
             double n=a.Length;
             return (sxy-sx*sy/n)/Math.Sqrt(Math.Max(1e-8,(sxx-sx*sx/n)*(syy-sy*sy/n)));
         }
-        static bool HasPlus(PixelBand p,Rectangle r) {
-            double scale=r.Width/77.0;int cx=r.Left-(int)Math.Round(34*scale),cy=r.Top+r.Height/2;
+        static bool HasPlus(PixelBand p,Rectangle r,bool en) {
+            double scale=Anchor.MeasureScale(r.Width,en);int cx=r.Left-(int)Math.Round(34*scale),cy=r.Top+r.Height/2;
             int arm=Math.Max(3,(int)(7*scale)),window=Math.Max(4,(int)Math.Round(8*scale));
             if(cx<arm+1)return false;
             for(int y=cy-window/2;y<=cy+window/2;y++) for(int x=cx-window;x<=cx+window;x++) {
@@ -183,6 +212,17 @@ namespace CodexTokenMeter {
                 }
                 if(hit>=(2*arm+1)*1.51 && PixelBand.Distance(p.Pixel(x+arm,y+arm),bg)<35
                         && PixelBand.Distance(p.Pixel(x-arm,y+arm),bg)<35 && PixelBand.Distance(p.Pixel(x+arm,y-arm),bg)<35) return true;
+            }
+            return false;
+        }
+        // The space after "Full" is wider than an ordinary gap between glyphs.
+        // This check uses the same label pixels as the shape test, never the editor.
+        static bool HasWordGap(PixelBand p,Rectangle r){
+            int run=0,minimum=Math.Max(2,(int)Math.Round(.26*r.Height));
+            for(int x=r.Left+r.Width/4;x<=r.Left+r.Width*44/100;x++){
+                bool on=false;
+                for(int y=r.Top;y<r.Bottom;y++)if(PixelBand.Orange(p.Data[y*p.W+x])){on=true;break;}
+                if(on)run=0;else if(++run>=minimum)return true;
             }
             return false;
         }
@@ -226,24 +266,37 @@ namespace CodexTokenMeter {
                 while(y2<p.H&&(rows[y2]>=2 || (y2+1<p.H&&rows[y2+1]>=2)))y2++;
                 int h=y2-y1;
                 if(h>=6&&h<=74){
-                    int gap=Math.Max(3,h/3),first=-1,last=-1;
+                    int gap=Math.Max(5,(int)Math.Ceiling(h*.81)),first=-1,last=-1;
                     for(int x=0;x<=p.W;x++){
                         bool on=false;
                         if(x<p.W)for(int y=y1;y<y2;y++)if(PixelBand.Orange(a[y*p.W+x])){on=true;break;}
                         if(on) {if(first<0)first=x; last=x;}
                         if(first<0 || (x<p.W && x-last<=gap))continue;
-                        if(last-first>=25 && last-first<=300){
+                        if(last-first>=25 && last-first<=360){
                             Rectangle r=InkBox(p,first,Math.Max(0,y1-1),last+1,Math.Min(p.H,y2+1));
                             double aspect=r.Width/(double)r.Height;
-                            if(aspect>3.25&&aspect<5.75){
-                                Candidates++; bool plus=HasPlus(p,r);
-                                double score=Correlation(reference,Signature(p,r));
+                            if(aspect>3.25&&aspect<7.55){
+                                Candidates++;
+                                double[] shape=Signature(p,r);
+                                double zh=aspect<5.75?Correlation(chinese,shape):-1;
+                                double latin=-1;
+                                bool spaced=aspect>=4.45 && HasWordGap(p,r);
+                                if(spaced || aspect>=5.1){
+                                    var label=EnglishShape(p,r,shape);
+                                    foreach(double[] sample in english)latin=Math.Max(latin,Correlation(sample,label));
+                                }
+                                bool en=latin>zh && (spaced||latin>.63);
+                                double score=en?latin:zh;
+                                bool plus=HasPlus(p,r,en);
                                 if(score>BestScore)BestScore=score;
-                                if(score>0.68 || (plus&&score>0.12) || (plus&&aspect>=3.7&&aspect<=4.92)){
+                                double threshold=r.Width>=80 ? .56 : .51;
+                                bool accepted=en ? (score>.72 || (plus && spaced && score>threshold))
+                                                 : (score>.68 || (plus && (score>.24 || (aspect>=3.7&&aspect<=4.92))));
+                                if(accepted){
                                     int bg=Background(p,r);int edge=FreeUntil(p,r,bg,ignore);
                                     r.Offset(p.Origin);
                                     if(best==null || score+(plus?0.7:0) >= best.Score+(best.Plus?0.7:0)-0.09) {
-                                        best=new Anchor {Text=r,FreeRight=edge+p.Origin.X,Background=Color.FromArgb(255,Color.FromArgb(bg)),Score=score,Plus=plus};
+                                        best=new Anchor {Text=r,FreeRight=edge+p.Origin.X,Background=Color.FromArgb(255,Color.FromArgb(bg)),Score=score,Plus=plus,English=en};
                                     }
                                 }
                             }

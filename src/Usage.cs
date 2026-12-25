@@ -63,7 +63,14 @@ namespace CodexTokenMeter {
         internal static string LocalRoute(string json) {
             if(String.IsNullOrWhiteSpace(json) || json.Length>8192)return "";
             try {
-                string route=Str(Json(json),"route");
+                string trimmed=json.Trim();
+                string route;
+                if(trimmed.StartsWith("/",StringComparison.Ordinal))route=trimmed;
+                else{
+                    var parser=new JavaScriptSerializer {MaxJsonLength=8192,RecursionLimit=8};
+                    object value=parser.DeserializeObject(trimmed);
+                    route=value as string??Str(value as IDictionary<string,object>,"route");
+                }
                 var m=Regex.Match(route,@"^/(?:codex/)?local/([0-9a-fA-F-]{36})/?(?:[?#].*)?$",RegexOptions.CultureInvariant);
                 Guid id;return m.Success && Guid.TryParseExact(m.Groups[1].Value,"D",out id)?id.ToString("D"):"";
             }catch {return "";}
@@ -71,6 +78,7 @@ namespace CodexTokenMeter {
     }
 
     internal sealed class Usage {
+        internal Bill Bill;
         internal string Id="",Turn="",Status="";
         internal long Total,Input,Output,Cache,Reasoning,TurnTotal,TurnOutput,LastContext,MaxContext;
         internal bool Running, Breakdown,HasSample,Local,HasTurn;
@@ -99,6 +107,8 @@ namespace CodexTokenMeter {
     }
 
     internal sealed class Meter {
+        internal readonly ChargeLedger Ledger=new ChargeLedger();
+        string currentModel="",currentTier="";
         struct Sample { internal long Output; internal double Seconds; internal DateTime End; }
         readonly Queue<Sample> recent=new Queue<Sample>();
         internal Usage Data=new Usage();
@@ -107,6 +117,7 @@ namespace CodexTokenMeter {
         bool ended;
         internal Meter(string id){Data.Id=id;Data.Local=true;}
         internal void Start(DateTime at,string turn) {
+            Ledger.StartTurn();
             Data.Running=true;Data.HasSample=false;Data.LastRate=0;recent.Clear();
             baseTotal=Data.Total;baseOutput=Data.Output;
             Data.Turn=turn;Data.TurnTotal=Data.TurnOutput=0;Data.HasTurn=true;
@@ -124,7 +135,7 @@ namespace CodexTokenMeter {
             Data.LastRate=tokens/elapsed;Data.HasSample=true;
         }
         internal void Count(DateTime at, IDictionary<string,object> totals,IDictionary<string,object> last,
-                IDictionary<string,object> turn,string turnId,bool detailed) {
+                IDictionary<string,object> turn,string turnId,bool detailed,string model="",string tier="") {
             if(totals==null)return;
             long input=Wire.Num(totals,"input_tokens"),output=Wire.Num(totals,"output_tokens");
             long total=Wire.Num(totals,"total_tokens");
@@ -144,6 +155,8 @@ namespace CodexTokenMeter {
                 if(!ended && !detailed && at>boundary)boundary=at;
                 return;
             }
+            if(total>Data.Total)
+                Ledger.Add(Charge.From(model==""?currentModel:model,tier==""?currentTier:tier,last,total-Data.Total));
             if(boundary!=DateTime.MinValue && at>boundary && !ended) AddSample(at,delta,(at-boundary).TotalSeconds);
             if(!ended)Data.Running=true;
             Data.Total=total; Data.Input=input; Data.Output=output;
@@ -167,18 +180,26 @@ namespace CodexTokenMeter {
                 DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out at))return;
             string source=Wire.Str(pl,"thread_id");
             if(source!=""&&!String.Equals(source,Data.Id,StringComparison.OrdinalIgnoreCase))return;
-            if(type=="token_usage_record") {
-                Count(at,Wire.Sub(pl,"thread_token_usage"),Wire.Sub(pl,"usage"),Wire.Sub(pl,"turn_token_usage"),Wire.Str(pl,"turn_id"),true);
+            if(type=="turn_context"){
+                currentModel=PriceBook.Model(Wire.Str(pl,"model"));
+                currentTier=PriceBook.Tier(Wire.Str(pl,"service_tier"));
+            }else if(type=="token_usage_record") {
+                var usage=Wire.Sub(pl,"usage");
+                string model=PriceBook.Model(Wire.Str(pl,"model"));
+                string tier=Wire.Str(pl,"service_tier");
+                if(tier=="")tier=Wire.Str(usage,"service_tier");
+                Count(at,Wire.Sub(pl,"thread_token_usage"),usage,Wire.Sub(pl,"turn_token_usage"),Wire.Str(pl,"turn_id"),true,model,tier);
             } else if(type=="event_msg") {
                 string kind=Wire.Str(pl,"type");
                 if(kind=="task_started"||kind=="turn_started"){
+                    currentModel=PriceBook.Model(Wire.Str(pl,"model"));currentTier=PriceBook.Tier(Wire.Str(pl,"service_tier"));
                     Start(at,Wire.Str(pl,"turn_id"));long n=Wire.Num(pl,"model_context_window");if(n>0)Data.MaxContext=n;
                 }else if(kind=="task_complete"||kind=="turn_aborted"||kind=="turn_complete"||kind=="turn_failed") {
                     string id=Wire.Str(pl,"turn_id");if(id==""||Data.Turn==""||id==Data.Turn)Stop();
                 }else if(kind=="token_count"){
                     var info=Wire.Sub(pl,"info");
                     long context=Wire.Num(info,"model_context_window");if(context>0)Data.MaxContext=context;
-                    Count(at,Wire.Sub(info,"total_token_usage"),Wire.Sub(info,"last_token_usage"),null,"",false);
+                    Count(at,Wire.Sub(info,"total_token_usage"),Wire.Sub(info,"last_token_usage"),null,"",false,Wire.Str(info,"model"),Wire.Str(info,"service_tier"));
                 }
             }
         }
@@ -190,7 +211,7 @@ namespace CodexTokenMeter {
         internal Meter Meter;
         readonly byte[] chunk=new byte[65536],line=new byte[MaxLine];
         long offset;int size;bool skip,first=true;
-        static readonly Regex Header=new Regex(@"^\s*\{\s*""timestamp""\s*:\s*""[^""]+""\s*,\s*(?:""ordinal""\s*:\s*\d+\s*,\s*)?""type""\s*:\s*""(?:token_usage_record""|event_msg""\s*,\s*""payload""\s*:\s*\{\s*""type""\s*:\s*""(?:task_started|turn_started|task_complete|turn_complete|turn_aborted|turn_failed|token_count)"")",RegexOptions.CultureInvariant|RegexOptions.Compiled);
+        static readonly Regex Header=new Regex(@"^\s*\{\s*""timestamp""\s*:\s*""[^""]+""\s*,\s*(?:""ordinal""\s*:\s*\d+\s*,\s*)?""type""\s*:\s*""(?:turn_context""|token_usage_record""|event_msg""\s*,\s*""payload""\s*:\s*\{\s*""type""\s*:\s*""(?:task_started|turn_started|task_complete|turn_complete|turn_aborted|turn_failed|token_count)"")",RegexOptions.CultureInvariant|RegexOptions.Compiled);
         internal Tail(string path,string thread){id=thread;PathName=path;Meter=new Meter(id);}
         void Reset(long pos) {offset=pos;skip=pos!=0;size=0;Meter=new Meter(id);}
         void Flush() {
@@ -291,7 +312,7 @@ namespace CodexTokenMeter {
                     || path.StartsWith(Path.Combine(home,"archived_sessions")+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
             return local && Path.GetFileName(path).EndsWith("-"+id+".jsonl",StringComparison.OrdinalIgnoreCase)?path:"";
         }
-        internal Usage Poll() {
+        internal Usage Poll(PriceBook prices=null,string fallbackTier="standard") {
             try {
                 string id=ReadRoute();
                 if(id=="")return new Usage{Status="route"};
@@ -303,7 +324,10 @@ namespace CodexTokenMeter {
                 Tail tail=ForThread(path,id);
                 var result=new Usage{Id=id,Local=true};
                 if(tail!=null) {
-                    try {tail.Update();result=tail.Meter.Data.Copy();}catch(IOException){}catch(UnauthorizedAccessException){}
+                    try {
+                        tail.Update();result=tail.Meter.Data.Copy();
+                        result.Bill=tail.Meter.Ledger.Calculate(prices,fallbackTier);
+                    }catch(IOException){}catch(UnauthorizedAccessException){}
                 }
                 if(dbTotal>result.Total) {result.Total=dbTotal;result.Breakdown=false;}
                 result.Status=result.Breakdown?"usage":"state";
@@ -316,6 +340,7 @@ namespace CodexTokenMeter {
                             result.Running=running;
                             if(running && result.Turn!="" && turn[1]!=result.Turn){
                                 result.HasSample=false;result.TurnTotal=0;result.TurnOutput=0;result.HasTurn=true;
+                                result.Bill.StartTurn();
                             }
                         }
                     }catch(IOException){Close(ref history);retry=DateTime.UtcNow.AddSeconds(15);}
